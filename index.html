@@ -1,170 +1,98 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
+    <title>Archivist Shared Folder</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Archivist Shared Folder</title>
 
-    <meta property="og:title" content="A shared folder from Archivist" />
-    <meta property="og:description" content="Open this folder of Internet Archive items in the Archivist app." />
+    <meta id="og-title" property="og:title" content="Archivist Shared Folder" />
+    <meta id="og-description" property="og:description" content="Click to view this folder in the Archivist app." />
     <meta property="og:image" content="https://share.monodivision.com/icon.png" />
     <meta property="og:type" content="website" />
+    <meta id="og-url" property="og:url" content="https://share.monodivision.com" />
 
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif; text-align: center; padding: 40px 20px; color: #333; background-color: #f4f4f9; margin: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif; text-align: center; padding: 40px; color: #333; background-color: #f4f4f9; }
         .container { max-width: 600px; margin: 0 auto; }
-        .logo { width: 120px; height: 120px; margin-bottom: 20px; border-radius: 20px; }
-        h1 { margin: 0 0 8px; overflow-wrap: anywhere; }
-        .count { color: #666; margin: 0 0 24px; }
-        .btn { display: inline-block; background-color: #007AFF; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; margin: 8px 4px 0; font-weight: bold; border: 0; font-size: 1em; cursor: pointer; font-family: inherit; }
-        .btn.secondary { background-color: #e4e4ea; color: #333; }
-        .note { font-size: 0.9em; color: #666; margin-top: 20px; }
-        .qr-container { background-color: white; padding: 20px; border-radius: 16px; display: inline-block; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-top: 8px; }
-        [hidden] { display: none !important; }
+        .btn { display: inline-block; background-color: #007AFF; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; margin-top: 20px; font-weight: bold; }
+        .qr-container { background-color: white; padding: 20px; border-radius: 16px; display: inline-block; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        img { width: 120px; height: 120px; margin-bottom: 20px; border-radius: 20px; }
     </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
     <div class="container">
-        <img class="logo" src="../icon.png" alt="Archivist" />
-        <h1 id="title">Shared Folder</h1>
-        <p id="count" class="count"></p>
+        <img src="icon.png" alt="Archivist Logo" />
+        <h1 id="main-header">Shared Folder</h1>
 
-        <div id="bad-link" hidden>
-            <p>This link looks incomplete. Ask the sender to share it again, or copy the whole link into Archivist.</p>
-        </div>
-
-        <div id="mobile-view" hidden>
-            <a id="open-btn" class="btn" href="#">Open in Archivist</a>
-            <a id="store-btn" class="btn secondary" href="#">Get Archivist</a>
-            <p id="ios-note" class="note" hidden>Tapping a shared link in Messages, Mail or Notes opens the app directly. Pasting it into Safari brings you here instead.</p>
-        </div>
-
-        <div id="desktop-view" hidden>
-            <p>Scan this with your phone's camera to open the folder in Archivist.</p>
+        <div id="desktop-view" style="display: none;">
+            <p>Scan the QR code with your phone's camera or the Archivist app to import this folder.</p>
             <div id="qrcode" class="qr-container"></div>
-            <p id="too-long" class="note" hidden>This folder is too large for a QR code. Copy the link and open it on your phone.</p>
         </div>
 
-        <p><button id="copy-btn" class="btn secondary" type="button">Copy link</button></p>
+        <div id="mobile-view" style="display: none;">
+            <p id="mobile-message">Attempting to open in Archivist...</p>
+            <p style="font-size: 0.9em; color: #666;">If nothing happens, you may need to install the app first.</p>
+            <a id="store-btn" href="#" class="btn">Download App</a>
+        </div>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script>
-    // decode-start
-    // Links look like https://share.monodivision.com/archivist-share/#d=<payload>
-    // payload = base64url (no padding) of raw-deflate of UTF-8 text:
-    //   "a1\n<folder name>\n<identifier>\n<identifier>..."
-    // (lib/services/link_share_service.dart in the app). The part after # is
-    // never sent to this server; everything is read here, in the browser.
-    var MAX_PAYLOAD_CHARS = 48000;
-    var MAX_INFLATED_BYTES = 512 * 1024;
+        window.onload = function() {
+            const params = new URLSearchParams(window.location.search);
+            const gistId = params.get("gist"); 
+            const title = params.get("title");
+            const currentUrl = window.location.href;
 
-    function readPayload(loc) {
-        var hash = (loc.hash || "").replace(/^#/, "");
-        var fromHash = new URLSearchParams(hash).get("d");
-        if (fromHash) return fromHash;
-        return new URLSearchParams(loc.search || "").get("d");
-    }
-
-    async function decodeFolder(payload) {
-        if (!payload || payload.length > MAX_PAYLOAD_CHARS) return null;
-        if (typeof DecompressionStream === "undefined") return null;
-        var b64 = payload.replace(/-/g, "+").replace(/_/g, "/");
-        while (b64.length % 4) b64 += "=";
-        var binary = atob(b64);
-        var bytes = new Uint8Array(binary.length);
-        for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-
-        var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        var reader = stream.getReader();
-        var chunks = [], total = 0;
-        while (true) {
-            var r = await reader.read();
-            if (r.done) break;
-            total += r.value.length;
-            if (total > MAX_INFLATED_BYTES) { reader.cancel(); return null; }
-            chunks.push(r.value);
-        }
-        var all = new Uint8Array(total), off = 0;
-        chunks.forEach(function (c) { all.set(c, off); off += c.length; });
-        var lines = new TextDecoder().decode(all).split(/\r?\n/);
-        if (lines.length < 3 || lines[0] !== "a1") return null;
-        var ids = new Set();
-        lines.slice(2).forEach(function (l) { l = l.trim(); if (l) ids.add(l); });
-        if (ids.size === 0) return null;
-        return { name: lines[1].trim(), count: ids.size };
-    }
-    // decode-end
-
-    (async function () {
-        var IOS_STORE = "https://apps.apple.com/gb/app/archivist-browser/id6756570654";
-        var ANDROID_PACKAGE = "com.monodivision.archivist";
-        var ANDROID_STORE = "https://play.google.com/store/apps/details?id=" + ANDROID_PACKAGE + "&pcampaignid=web_share";
-
-        var payload = readPayload(window.location);
-        var folder = null;
-        try { folder = await decodeFolder(payload); } catch (e) { folder = null; }
-
-        if (folder) {
-            var name = folder.name || "Shared folder";
-            document.getElementById("title").textContent = name;
-            document.title = name + " · Archivist";
-            document.getElementById("count").textContent =
-                folder.count === 1 ? "1 item" : folder.count.toLocaleString() + " items";
-        } else if (!payload) {
-            document.getElementById("bad-link").hidden = false;
-        }
-        // A link that can't be read here (an older browser) may still open in
-        // the app, so the buttons stay.
-
-        var ua = navigator.userAgent || "";
-        var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-        var isAndroid = /Android/i.test(ua);
-
-        if ((isIOS || isAndroid) && payload) {
-            document.getElementById("mobile-view").hidden = false;
-            var openBtn = document.getElementById("open-btn");
-            var storeBtn = document.getElementById("store-btn");
-            var appLink = "archivist://shared-folder?d=" + encodeURIComponent(payload);
-            if (isAndroid) {
-                // Opens the app if it's installed, otherwise Google Play.
-                openBtn.href = "intent://shared-folder?d=" + encodeURIComponent(payload) +
-                    "#Intent;scheme=archivist;package=" + ANDROID_PACKAGE +
-                    ";S.browser_fallback_url=" + encodeURIComponent(ANDROID_STORE) + ";end";
-                storeBtn.href = ANDROID_STORE;
-            } else {
-                openBtn.href = appLink;
-                storeBtn.href = IOS_STORE;
-                document.getElementById("ios-note").hidden = false;
+            if (title) {
+                const decodedTitle = decodeURIComponent(title);
+                document.title = decodedTitle;
+                document.getElementById('main-header').innerText = decodedTitle;
+                document.getElementById('og-title').setAttribute('content', decodedTitle);
+                document.getElementById('og-description').setAttribute('content', 'Contains a shared folder from Archivist. Click to import.');
             }
-        } else if (isIOS || isAndroid) {
-            document.getElementById("mobile-view").hidden = false;
-            document.getElementById("open-btn").hidden = true;
-            document.getElementById("store-btn").href = isAndroid ? ANDROID_STORE : IOS_STORE;
-        } else if (payload) {
-            document.getElementById("desktop-view").hidden = false;
-            var url = window.location.href;
-            // Past about 1200 characters a QR code stops scanning reliably.
-            if (url.length <= 1200 && typeof QRCode !== "undefined") {
+            document.getElementById('og-url').setAttribute('content', currentUrl);
+
+            const iosStore = "https://apps.apple.com/gb/app/archivist-browser/id6756570654";
+            const androidStore = "https://play.google.com/store/apps/details?id=com.monodivision.archivist&pcampaignid=web_share";
+
+            const userAgent = navigator.userAgent || navigator.vendor || window.opera;
+            const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
+
+            if (isMobile) {
+                document.getElementById('mobile-view').style.display = 'block';
+                const storeBtn = document.getElementById('store-btn');
+                const storeUrl = /iPad|iPhone|iPod/.test(userAgent) && !window.MSStream ? iosStore : androidStore;
+                storeBtn.href = storeUrl;
+
+                if (gistId) {
+                    let customSchemeUrl = "archivist://shared-folder?gist=" + gistId;
+                    if (title) {
+                        customSchemeUrl += "&title=" + title;
+                    }
+                    
+                    window.location.href = customSchemeUrl;
+
+                    // Optimized timeout: 3 seconds instead of 100
+                    setTimeout(function() {
+                        if (!document.hidden) {
+                            document.getElementById('mobile-message').innerText = 'App not found. Redirecting to store...';
+                            window.location.href = storeUrl;
+                        }
+                    }, 15000);
+                }
+
+            } else {
+                document.getElementById('desktop-view').style.display = 'block';
                 new QRCode(document.getElementById("qrcode"), {
-                    text: url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.L
+                    text: currentUrl,
+                    width: 200,
+                    height: 200,
+                    correctLevel: QRCode.CorrectLevel.L
                 });
-            } else {
-                document.getElementById("qrcode").hidden = true;
-                document.getElementById("too-long").hidden = false;
             }
-        }
-
-        document.getElementById("copy-btn").addEventListener("click", async function () {
-            var btn = this;
-            try {
-                await navigator.clipboard.writeText(window.location.href);
-                btn.textContent = "Copied";
-            } catch (e) {
-                window.prompt("Copy this link:", window.location.href);
-            }
-        });
-    })();
+        };
     </script>
 </body>
 </html>
